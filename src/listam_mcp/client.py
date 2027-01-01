@@ -9,8 +9,17 @@ from urllib.parse import urlencode, urlparse
 import httpx
 
 from .config import Settings, settings
-from .models import Filter, ListingDetail, SearchPage
-from .parsing import parse_categories, parse_filters, parse_listing_page, parse_search_page
+from .models import Filter, ListingDetail, Location, SearchPage
+from .parsing import (
+    parse_categories,
+    parse_filters,
+    parse_listing_page,
+    parse_locations,
+    parse_search_page,
+)
+
+# One filter value, or several for a filter that accepts more than one.
+ParamValue = str | int | list[str | int]
 
 
 class ListAmError(Exception):
@@ -86,10 +95,11 @@ class ListAmClient:
             if resp.status_code == 404:
                 raise ListAmError("Not found (the ad may have been removed).")
             if resp.headers.get("cf-mitigated") == "challenge":
-                # Cloudflare wants a browser here. Waiting doesn't clear it, so don't retry.
+                # Cloudflare wants to see a person. Waiting doesn't clear it, so don't retry.
                 raise ListAmError(
-                    f"list.am asked for a browser check (HTTP {resp.status_code}), which this server "
-                    "can't complete. Retrying or slowing down won't help; open the page in a browser."
+                    f"list.am asked for a browser check (HTTP {resp.status_code}), which only a person may "
+                    f"complete. Ask the user to open {url} in their browser, save the page to "
+                    f"{self.cfg.pages_dir} and then call read_saved_pages."
                 )
             if resp.status_code in (403, 429) and attempt < self.cfg.max_retries:
                 await asyncio.sleep(backoff)
@@ -111,21 +121,23 @@ class ListAmClient:
         query: str | None = None,
         category_id: int | None = None,
         page: int = 1,
-        region_id: int | None = None,
-        extra_params: dict[str, str] | None = None,
+        region_id: int | list[int] | None = None,
+        extra_params: dict[str, ParamValue] | None = None,
     ) -> str:
         path = f"/{self.cfg.lang}/category"
         if category_id:
             path += f"/{category_id}"
             if page > 1:
                 path += f"/{page}"
-        params: dict[str, str] = {}
+        params: dict[str, ParamValue] = {}
         if query:
             params["q"] = query
         if region_id:
-            params["n"] = str(region_id)
+            params["n"] = region_id
         params.update(extra_params or {})
-        qs = urlencode(params)
+        qs = urlencode(
+            {k: ",".join(map(str, v)) if isinstance(v, list) else v for k, v in params.items()}, safe=","
+        )
         return f"{self.cfg.base_url}{path}" + (f"?{qs}" if qs else "")
 
     def item_url(self, item: str) -> str:
@@ -162,3 +174,7 @@ class ListAmClient:
     async def filters(self, category_id: int) -> list[Filter]:
         url = f"{self.cfg.base_url}/{self.cfg.lang}/category/{category_id}"
         return parse_filters(await self.get_html(url))
+
+    async def locations(self) -> list[Location]:
+        # Every category page has the same location filter; this is "Apartments for Sale".
+        return parse_locations(await self.get_html(f"{self.cfg.base_url}/{self.cfg.lang}/category/60"))

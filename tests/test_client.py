@@ -6,6 +6,7 @@ import pytest
 from listam_mcp import server
 from listam_mcp.client import ListAmClient, ListAmError
 from listam_mcp.config import Settings
+from listam_mcp.storage import Storage
 
 URL = "https://www.list.am/en/category/60"
 
@@ -51,6 +52,33 @@ async def test_redirect_within_listam_is_followed():
     client, hosts = make_client(handler)
     assert await client.get_html("https://list.am/en/category/60") == "ok"
     assert hosts == ["list.am", "www.list.am"]
+
+
+async def test_price_is_filtered_by_the_site(monkeypatch):
+    urls = []
+    client, _ = make_client(lambda r: urls.append(str(r.url)) or httpx.Response(200, text=""))
+    monkeypatch.setattr(server, "_client", client)
+    await server.search_listings(category_id=56, price_max=350000, extra_params={"_a4": [2, 3]}, region_id=[8, 3], sort="newest")
+    await server.search_listings(category_id=56, price_min=500, currency="usd")
+    await server.search_listings(category_id=56, price_max=500, currency="EUR")  # the site has no EUR
+    assert urls == [
+        "https://www.list.am/en/category/56?n=8,3&crc=0&price2=350000&srt=3&_a4=2,3",
+        "https://www.list.am/en/category/56?crc=1&price1=500",
+        "https://www.list.am/en/category/56",
+    ]
+
+
+async def test_saved_search_keeps_the_price_range(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "_storage", Storage(tmp_path))
+    saved = await server.save_search(
+        "a", category_id=56, region_id=8, price_min=250000, price_max=350000, extra_params={"_a4": "2"}
+    )
+    assert saved["url"] == (
+        "https://www.list.am/en/category/56?n=8&crc=0&price1=250000&price2=350000&srt=3&_a4=2"
+    )
+    assert "error" in await server.save_search("b", query="bike", price_max=500)
+    assert "error" in await server.save_search("c", category_id=56, price_max=500, currency="EUR")
+    assert [x["name"] for x in server.storage().list_searches()] == ["a"]
 
 
 async def test_unknown_currency_is_an_error(monkeypatch):

@@ -15,7 +15,7 @@ from urllib.parse import urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup, Tag
 
 from .config import settings
-from .models import Category, Filter, ListingDetail, ListingSummary, Price, SearchPage
+from .models import Category, Filter, ListingDetail, ListingSummary, Location, Price, SearchPage
 
 CURRENCY_SYMBOLS = {"$": "USD", "€": "EUR", "₽": "RUB", "֏": "AMD"}
 _SYM = "".join(re.escape(s) for s in CURRENCY_SYMBOLS)
@@ -172,6 +172,10 @@ def _parse_card(a: Tag) -> ListingSummary | None:
 
 
 def _find_next_url(soup: BeautifulSoup, current_url: str | None) -> str | None:
+    # The visible "Next" link has no /en/ or /ru/, so following it switches to Armenian.
+    link = soup.find("link", rel="next", href=True)
+    if link:
+        return absolute(link["href"])
     for a in soup.find_all("a", href=True):
         label = a.get_text(" ", strip=True).lower()
         if a.get("rel") == ["next"] or label.startswith(("next", "հաջորդ", "следующ")):
@@ -341,7 +345,7 @@ _FILTER_SKIP_PARAMS = {"n", "s", "crc", "mid", "seen_ids", "unseen"}
 def _select_filters_a(form: Tag) -> list[Filter]:
     """Simple attribute filters: a `.label-container` + `.options-container` widget
     (e.g. Transmission, Drive Type, Number of Rooms). Multi-select ones have a
-    checkbox per option, named "<param>[]"."""
+    checkbox per option, named "<param>[]"; the URL takes "<param>=1,2"."""
     out = []
     for opts in form.select(".options-container"):
         widget = opts.parent
@@ -350,11 +354,11 @@ def _select_filters_a(form: Tag) -> list[Filter]:
             continue
         checkbox = opts.find("input", type="checkbox")
         if checkbox and checkbox.get("name"):
-            param, multi = checkbox["name"], True
+            param, multi = checkbox["name"].removesuffix("[]"), True
         else:
             hidden = widget.find("input", type="hidden")
             param, multi = (hidden.get("name") if hidden else None), False
-        if not param or param.removesuffix("[]") in _FILTER_SKIP_PARAMS:
+        if not param or param in _FILTER_SKIP_PARAMS:
             continue
         options = [
             {"value": o["data-value"], "label": o.get_text(" ", strip=True)}
@@ -422,3 +426,19 @@ def parse_filters(html: str) -> list[Filter]:
         seen.add(f.param)
         out.append(f)
     return out
+
+
+def parse_locations(html: str) -> list[Location]:
+    """The location filter's options: Yerevan and the provinces ("!Name"), each followed
+    by its districts or towns."""
+    field = _soup(html).find("input", attrs={"name": "n"})
+    out: dict[int, Location] = {}
+    area = ""
+    for option in field.parent.select("[data-value][data-name]") if field and field.parent else []:
+        name = option["data-name"]
+        if "multi-selected-option" in option.get("class", []) or not option["data-value"].isdigit():
+            continue  # the current selection, shown again above the list
+        if name.startswith("!"):
+            name = area = name[1:]
+        out.setdefault(int(option["data-value"]), Location(int(option["data-value"]), name, area))
+    return list(out.values())

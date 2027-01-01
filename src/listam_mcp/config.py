@@ -57,6 +57,12 @@ class Settings:
             os.environ.get("LISTAM_DATA_DIR", Path.home() / ".listam-mcp")
         )
     )
+    # Where the user saves list.am pages from a browser, for read_saved_pages.
+    pages_dir: Path = field(
+        default_factory=lambda: Path(
+            os.environ.get("LISTAM_PAGES_DIR", Path.home() / "list.am")
+        ).expanduser()
+    )
 
 
 settings = Settings()

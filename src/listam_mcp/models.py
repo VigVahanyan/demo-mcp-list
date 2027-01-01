@@ -57,6 +57,10 @@ class ListingDetail:
     images: list[str] = field(default_factory=list)
     attributes_text: list[str] = field(default_factory=list)
 
+    @property
+    def is_agency(self) -> bool:
+        return self.seller_type == "agency"
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -77,12 +81,18 @@ class Category:
 
 
 @dataclass
+class Location:
+    id: int
+    name: str
+    area: str  # Yerevan or the province it belongs to
+
+
+@dataclass
 class Filter:
     """A category-specific filter, as scraped from list.am's filter sidebar.
 
     `param` is the extra_params/search_by_url query key. A "select" filter takes one
-    of `options`' values; a multi-select one has `multi=True` and `param` ending in
-    "[]". A "range" filter instead has `to_param` set (a `param`..`to_param` pair,
+    of `options`' values; one with `multi=True` also takes a list of them. A "range" filter instead has `to_param` set (a `param`..`to_param` pair,
     e.g. floor-from/floor-to) and no options.
     """
 

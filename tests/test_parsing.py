@@ -7,6 +7,7 @@ from listam_mcp.parsing import (
     parse_categories,
     parse_filters,
     parse_listing_page,
+    parse_locations,
     parse_price,
     parse_search_page,
 )
@@ -100,7 +101,7 @@ def test_parse_filters():
     assert transmission.label == "Transmission" and not transmission.multi
     assert {o["value"]: o["label"] for o in transmission.options} == {"1": "Manual", "2": "Automatic"}
 
-    rooms = filters["_a4[]"]
+    rooms = filters["_a4"]
     assert rooms.label == "Number of Rooms" and rooms.multi
     assert [o["value"] for o in rooms.options] == ["1", "2"]
 
@@ -166,6 +167,22 @@ def test_storage_new_url_resets_history(tmp_path):
     assert s.list_searches()[0]["seen_count"] == 0
 
 
+def test_parse_locations():
+    html = """<div><input name="n" value="8">
+      <div class="multi-selected-option" data-value="8" data-name="Kentron"></div>
+      <div data-value="1" data-name="!Yerevan"></div><div data-value="8" data-name="Kentron"></div>
+      <div data-value="50" data-name="!Shirak"></div><div data-value="51" data-name="Gyumri"></div></div>"""
+    assert [(x.id, x.name, x.area) for x in parse_locations(html)] == [
+        (1, "Yerevan", "Yerevan"), (8, "Kentron", "Yerevan"), (50, "Shirak", "Shirak"), (51, "Gyumri", "Shirak"),
+    ]
+    assert parse_locations("<p>no filter</p>") == []
+
+
+def test_next_page_keeps_the_language():
+    html = '<link rel="next" href="/en/category/56/2"><a href="/category/56/2">Next ></a>'
+    assert parse_search_page(html).next_url == "https://www.list.am/en/category/56/2"
+
+
 def test_agency_word_in_title_is_not_a_label():
     card = '<a href="/en/item/5"><div class="l">Manager for a travel agency</div>{}</a>'
     assert not parse_search_page(card.format("")).listings[0].is_agency
@@ -187,4 +204,4 @@ async def test_tools_registered():
     async with Client(mcp) as client:
         tools = {t.name for t in (await client.list_tools()).tools}
     assert {"search_listings", "search_by_url", "get_listing", "get_listings", "get_filters",
-            "list_categories", "save_search", "check_saved_search"} <= tools
+            "list_categories", "save_search", "check_saved_search", "read_saved_pages"} <= tools
