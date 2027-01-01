@@ -65,7 +65,7 @@ def _filter(
     currency: str,
     exclude_agencies: bool,
 ) -> list[ListingSummary]:
-    rate = settings.rates.get(currency.upper(), 1.0)
+    rate = settings.rates[currency.upper()]
     lo = price_min * rate if price_min is not None else None
     hi = price_max * rate if price_max is not None else None
     out = []
@@ -90,6 +90,8 @@ async def _run_search(
     exclude_agencies: bool = False,
     full: bool = False,
 ) -> dict[str, Any]:
+    if currency.upper() not in settings.rates:
+        return {"error": f"Unknown currency '{currency}'. Use one of: {', '.join(settings.rates)}.", "url": url}
     try:
         pages = await client().search_pages(url, max_pages)
     except ListAmError as exc:

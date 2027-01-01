@@ -27,11 +27,15 @@ def ensure_listam_url(url: str) -> str:
 
 
 class ListAmClient:
-    def __init__(self, cfg: Settings = settings) -> None:
+    def __init__(
+        self, cfg: Settings = settings, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
         self.cfg = cfg
         self._http = httpx.AsyncClient(
             timeout=cfg.timeout,
             follow_redirects=True,
+            transport=transport,
+            event_hooks={"request": [self._check_host]},
             headers={
                 "User-Agent": cfg.user_agent,
                 "Accept-Language": {"hy": "hy", "ru": "ru"}.get(cfg.lang, "en") + ",en;q=0.8",
@@ -45,6 +49,11 @@ class ListAmClient:
         await self._http.aclose()
 
     # ------------------------------------------------------------------ low level
+
+    @staticmethod
+    async def _check_host(request: httpx.Request) -> None:
+        """Runs before every request, so a redirect can't leave list.am either."""
+        ensure_listam_url(str(request.url))
 
     async def get_html(self, url: str) -> str:
         url = ensure_listam_url(url)
@@ -76,6 +85,12 @@ class ListAmClient:
 
             if resp.status_code == 404:
                 raise ListAmError("Not found (the ad may have been removed).")
+            if resp.headers.get("cf-mitigated") == "challenge":
+                # Cloudflare wants a browser here. Waiting doesn't clear it, so don't retry.
+                raise ListAmError(
+                    f"list.am asked for a browser check (HTTP {resp.status_code}), which this server "
+                    "can't complete. Retrying or slowing down won't help; open the page in a browser."
+                )
             if resp.status_code in (403, 429) and attempt < self.cfg.max_retries:
                 await asyncio.sleep(backoff)
                 backoff *= 3

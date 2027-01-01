@@ -80,7 +80,7 @@ All settings are optional environment variables:
 | `LISTAM_MIN_INTERVAL` | `2.5` | Minimum seconds between requests to list.am. |
 | `LISTAM_CACHE_TTL` | `300` | Seconds to cache fetched pages. |
 | `LISTAM_TIMEOUT` | `20` | HTTP timeout in seconds. |
-| `LISTAM_MAX_RETRIES` | `2` | Retries (with growing backoff) after a 403/429 before giving up. |
+| `LISTAM_MAX_RETRIES` | `2` | Retries (with growing backoff) after a 403/429 before giving up. A Cloudflare browser check is reported at once, without retrying. |
 | `LISTAM_RATES` | `USD=363.5,EUR=425,RUB=4.3` | Approximate AMD per currency unit, used for cross-currency price filters. |
 | `LISTAM_DATA_DIR` | `~/.listam-mcp` | Where the saved-search database lives. |
 | `LISTAM_USER_AGENT` | browser-like UA | User-Agent header. |

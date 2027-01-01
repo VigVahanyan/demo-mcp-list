@@ -142,15 +142,14 @@ def _parse_card(a: Tag) -> ListingSummary | None:
     price = parse_price(price_text) if price_text else None
     location = _card_location(a)
 
-    lowered = [p.lower() for p in parts]
-    is_agency = any(any(w in p for w in AGENCY_WORDS) for p in lowered)
-
     exclude = set(price_text.split()) if price_text else set()
     exclude.update({title, location})
     # "›" lines are the category breadcrumb, shown only on keyword-search results.
     rest = [p for p in parts if p not in exclude and "›" not in p]
     details = next((p for p in rest if "," in p or "·" in p), None)
     badges = [p for p in rest if p != details]
+    # Checked on the badges only: a title like "Manager for a travel agency" is not a label.
+    is_agency = any(w in b.lower() for b in badges for w in AGENCY_WORDS)
 
     img = a.find("img")
     image = None
@@ -251,9 +250,9 @@ def parse_listing_page(html: str, url: str) -> ListingDetail:
 
     # Description: lines after "Description" up to the ad metadata footer.
     description = None
+    chunk: list[str] = []
     for i, line in enumerate(body):
         if line.lower() in ("description", "նկարագրություն", "описание"):
-            chunk = []
             for nxt in body[i + 1:]:
                 if nxt.startswith(("Ad id", "Translated from", "Հայտարարության", "Объявление")):
                     break
@@ -265,7 +264,8 @@ def parse_listing_page(html: str, url: str) -> ListingDetail:
     posted = m.group(1) if (m := re.search(r"Posted\s+([\d.]+)", joined)) else None
     renewed = m.group(1) if (m := re.search(r"Renewed\s+([\d.]+(?:,\s*[\d:]+)?)", joined)) else None
 
-    lowered = joined.lower()
+    # Skip the seller's own words: "no agencies, please" in a description is not a label.
+    lowered = " ".join(ln for ln in body if ln != title and ln not in chunk).lower()
     seller_type = (
         "owner" if any(w in lowered for w in OWNER_WORDS)
         else "agency" if any(w in lowered for w in AGENCY_WORDS)

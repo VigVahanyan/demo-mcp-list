@@ -35,10 +35,13 @@ class Storage:
         self.db.executescript(SCHEMA)
 
     def save_search(self, name: str, url: str) -> None:
+        """Save a search. Reusing a name with another URL starts over with a new baseline."""
         with self.db:
+            # Cascades to seen_listing: the old URL's history says nothing about the new one.
+            self.db.execute("DELETE FROM saved_search WHERE name = ? AND url != ?", (name, url))
             self.db.execute(
                 "INSERT INTO saved_search(name, url, created_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(name) DO UPDATE SET url = excluded.url",
+                "ON CONFLICT(name) DO NOTHING",
                 (name, url, _now()),
             )
 

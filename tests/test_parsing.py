@@ -152,6 +152,33 @@ def test_storage(tmp_path):
     assert s.delete_search("a") and s.list_searches() == []
 
 
+def test_storage_new_url_resets_history(tmp_path):
+    s = Storage(tmp_path)
+    s.save_search("a", "https://www.list.am/en/category/56")
+    s.mark_seen("a", ["1", "2"])
+
+    s.save_search("a", "https://www.list.am/en/category/56")  # same URL: history kept
+    assert s.list_searches()[0]["seen_count"] == 2
+
+    s.save_search("a", "https://www.list.am/en/category/23")
+    row = s.get_search("a")
+    assert row["url"].endswith("/23") and row["last_checked"] is None
+    assert s.list_searches()[0]["seen_count"] == 0
+
+
+def test_agency_word_in_title_is_not_a_label():
+    card = '<a href="/en/item/5"><div class="l">Manager for a travel agency</div>{}</a>'
+    assert not parse_search_page(card.format("")).listings[0].is_agency
+    assert parse_search_page(card.format("<span>Agency</span>")).listings[0].is_agency
+
+
+def test_agency_word_in_description_is_not_a_label():
+    page = "<h1>Flat</h1><div>$400</div>{}<div>Description</div><p>No agency, please</p><div>Ad id 5</div>"
+    url = "https://www.list.am/en/item/5"
+    assert parse_listing_page(page.format(""), url).seller_type is None
+    assert parse_listing_page(page.format("<div>Agency</div>"), url).seller_type == "agency"
+
+
 async def test_tools_registered():
     from mcp import Client
 
